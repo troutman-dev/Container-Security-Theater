@@ -1,0 +1,43 @@
+// Container Security Theater – Zellij dashboard layout
+//
+// Tab 1 "Logs"  –  2×2 live log grid:
+//   ┌──────────────────────┬──────────────────────┐
+//   │     orchestrator     │      attacker        │
+//   ├──────────────────────┼──────────────────────┤
+//   │    defender-naive    │  defender-hardened   │
+//   └──────────────────────┴──────────────────────┘
+//
+// Tab 2 "Port Forward"  –  keeps REST API alive at http://localhost:8080
+
+layout {
+    tab name="Logs" focus=true {
+        pane split_direction="vertical" {
+            pane split_direction="horizontal" {
+                pane name="orchestrator" {
+                    command "kubectl"
+                    args "logs" "-f" "deploy/orchestrator"
+                }
+                pane name="defender-naive" {
+                    command "kubectl"
+                    args "logs" "-f" "deploy/defender-naive"
+                }
+            }
+            pane split_direction="horizontal" {
+                pane name="attacker" {
+                    command "kubectl"
+                    args "logs" "-f" "deploy/attacker"
+                }
+                pane name="defender-hardened" {
+                    command "kubectl"
+                    args "logs" "-f" "deploy/defender-hardened"
+                }
+            }
+        }
+    }
+    tab name="Port Forward  (REST → localhost:8080)" {
+        pane name="port-forward" {
+            command "kubectl"
+            args "port-forward" "svc/orchestrator" "8080:8080"
+        }
+    }
+}
