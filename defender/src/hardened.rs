@@ -10,12 +10,12 @@ use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::{info, warn};
 
 use crate::Args;
+use crate::common::{classify_probe, now_ms};
 use crate::telemetry::{
     telemetry_service_client::TelemetryServiceClient, AlertEvent, BehaviorType, Severity,
 };
@@ -161,21 +161,4 @@ fn handle_probe_hardened(
         timestamp_ms:  now_ms(),
         blocked:       should_block,
     })
-}
-
-fn classify_probe(count: u32, threshold: u32) -> (Severity, BehaviorType) {
-    if count >= threshold * 4 {
-        (Severity::Critical, BehaviorType::ConnectionSweep)
-    } else if count >= threshold * 2 {
-        (Severity::High, BehaviorType::ConnectionSweep)
-    } else {
-        (Severity::Medium, BehaviorType::PortScan)
-    }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
 }

@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package telemetry;
 
-// AlertEvent is emitted by a defender whenever a suspicious behavior is detected.
+// TelemetryService streams alert events from a defender to the orchestrator.
 service TelemetryService {
   // SendAlert streams alerts from a defender to the orchestrator.
   rpc SendAlert (stream AlertEvent) returns (AlertAck);
@@ -27,7 +27,7 @@ enum BehaviorType {
   FILESYSTEM_EVENT  = 5;
 }
 
-// AlertEvent is the core message emitted by defenders.
+// AlertEvent is emitted by a defender whenever a suspicious behavior is detected.
 message AlertEvent {
   string   defender_id    = 1;  // e.g. "defender-naive" or "defender-hardened"
   string   defender_mode  = 2;  // "naive" or "hardened"

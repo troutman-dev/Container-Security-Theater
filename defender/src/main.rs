@@ -10,6 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 mod naive;
 mod hardened;
+mod common;
 
 // Include the generated protobuf / gRPC code.
 pub mod telemetry {
