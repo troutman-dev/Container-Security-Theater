@@ -1,0 +1,39 @@
+# attacker/profiles/http-fuzz.yaml
+# HTTP-focused attacker – hammers common web paths on the watched port.
+# Simulates application-layer probing / directory brute-forcing.
+
+profile: http-fuzz
+
+targets:
+  - defender-naive
+  - defender-hardened
+
+watched_port: 9000
+sweep_count: 5
+connect_timeout: 0.5
+
+behaviors:
+  port_scan:
+    enabled: false     # no raw port scanning; stay HTTP-only
+
+  connection_sweep:
+    enabled: true
+    interval: 15       # occasional TCP sweeps to trigger connection-sweep alerts
+
+  service_probe:
+    enabled: false
+
+  http_fuzz:
+    enabled: true
+    interval: 5        # seconds between fuzz rounds per target
+    port: 9000
+    paths:
+      - /
+      - /admin
+      - /api
+      - /api/v1
+      - /.env
+      - /config
+      - /backup
+      - /login
+      - /health

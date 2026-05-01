@@ -1,0 +1,29 @@
+# attacker/profiles/noisy.yaml
+# Aggressive "noisy" attacker – high frequency, all behaviors enabled.
+# Designed to be easily detected; useful for validating alert pipelines.
+
+profile: noisy
+
+targets:
+  - defender-naive
+  - defender-hardened
+
+watched_port: 9000
+sweep_count: 20
+connect_timeout: 0.5
+
+behaviors:
+  port_scan:
+    enabled: true
+    interval: 8        # seconds between scan rounds
+
+  connection_sweep:
+    enabled: true
+    interval: 5        # seconds between sweeps
+
+  service_probe:
+    enabled: true
+    interval: 10       # seconds between service-probe rounds
+
+  http_fuzz:
+    enabled: false

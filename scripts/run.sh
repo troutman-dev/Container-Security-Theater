@@ -117,6 +117,8 @@ info "Building attacker:latest ..."
 docker build -t attacker:latest     attacker/
 info "Building orchestrator:latest ..."
 docker build -t orchestrator:latest -f orchestrator/Dockerfile .
+info "Building users:latest ..."
+docker build -t users:latest        users/
 ok "All images built."
 echo ""
 
@@ -125,6 +127,7 @@ step "3/5  Loading images into kind"
 kind load docker-image defender:latest     --name "$CLUSTER_NAME"
 kind load docker-image attacker:latest     --name "$CLUSTER_NAME"
 kind load docker-image orchestrator:latest --name "$CLUSTER_NAME"
+kind load docker-image users:latest        --name "$CLUSTER_NAME"
 ok "Images loaded."
 echo ""
 
@@ -134,6 +137,8 @@ kubectl apply -f k8s/orchestrator-deployment.yaml
 kubectl apply -f k8s/defender-naive-deployment.yaml
 kubectl apply -f k8s/defender-hardened-deployment.yaml
 kubectl apply -f k8s/attacker-deployment.yaml
+kubectl apply -f k8s/attacker-profiles.yaml
+kubectl apply -f k8s/users-deployment.yaml
 ok "Manifests applied."
 echo ""
 
@@ -143,6 +148,10 @@ kubectl rollout status deployment/orchestrator      --timeout=120s
 kubectl rollout status deployment/defender-naive    --timeout=120s
 kubectl rollout status deployment/defender-hardened --timeout=120s
 kubectl rollout status deployment/attacker          --timeout=120s
+kubectl rollout status deployment/attacker-noisy    --timeout=120s
+kubectl rollout status deployment/attacker-stealth  --timeout=120s
+kubectl rollout status deployment/attacker-http-fuzz --timeout=120s
+kubectl rollout status deployment/users             --timeout=120s
 ok "All deployments ready."
 echo ""
 

@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""
+traffic.py - "Users" (green team) workload generator for Container Security Theater.
+
+Simulates realistic baseline user traffic against the defender services.
+This enables false-positive measurement: if the defenders raise alerts
+attributed to user-source IPs, those count as false positives in /report.
+
+Behavior:
+  - Periodic HTTP GET requests to the watched port on each defender service.
+  - Registers the pod's own IP with the orchestrator so alerts from this IP
+    can be tagged as false positives in the orchestrator's /report endpoint.
+
+Configuration (environment variables):
+  TARGETS          Comma-separated defender hostnames  (default: defender-naive,defender-hardened)
+  WATCHED_PORT     Port to send HTTP requests to        (default: 9000)
+  REQUEST_INTERVAL Seconds between request rounds       (default: 8)
+  CONNECT_TIMEOUT  Seconds per request timeout          (default: 2.0)
+  ORCHESTRATOR_URL Orchestrator base URL                (default: http://orchestrator:8080)
+"""
+
+import os
+import json
+import socket
+import time
+import logging
+import urllib.request
+import urllib.error
+import itertools
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [users] %(levelname)s %(message)s",
+)
+log = logging.getLogger("users")
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+TARGETS = [
+    t.strip()
+    for t in os.environ.get("TARGETS", "defender-naive,defender-hardened").split(",")
+    if t.strip()
+]
+WATCHED_PORT      = int(os.environ.get("WATCHED_PORT",      "9000"))
+REQUEST_INTERVAL  = float(os.environ.get("REQUEST_INTERVAL", "8"))
+CONNECT_TIMEOUT   = float(os.environ.get("CONNECT_TIMEOUT",  "2.0"))
+ORCHESTRATOR_URL  = os.environ.get("ORCHESTRATOR_URL", "http://orchestrator:8080")
+
+# Paths that a typical user might request.
+USER_PATHS = ["/", "/healthz", "/status", "/api"]
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _my_ip() -> str:
+    """Best-effort detection of this pod's outbound IP."""
+    try:
+        with socket.create_connection(("8.8.8.8", 80), timeout=2) as s:
+            return s.getsockname()[0]
+    except OSError:
+        return "unknown"
+
+
+def _http_get(url: str) -> int | None:
+    """Perform an HTTP GET; return the status code or None on failure."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "cst-users/1.0"})
+        with urllib.request.urlopen(req, timeout=CONNECT_TIMEOUT) as resp:
+            return resp.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+    except (urllib.error.URLError, OSError):
+        return None
+
+
+def _register_with_orchestrator(ip: str) -> None:
+    """
+    POST our IP to the orchestrator so alerts from this IP are marked as
+    false positives rather than true attacker alerts.
+    """
+    url  = f"{ORCHESTRATOR_URL}/register-user-ip"
+    body = json.dumps({"ip": ip}).encode()
+    req  = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            log.info("registered with orchestrator as user IP=%s (HTTP %d)", ip, resp.status)
+    except Exception as exc:
+        log.warning("could not register with orchestrator: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# Main loop
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    my_ip = _my_ip()
+    log.info(
+        "users traffic generator starting | ip=%s targets=%s port=%d interval=%.0fs",
+        my_ip, TARGETS, WATCHED_PORT, REQUEST_INTERVAL,
+    )
+
+    # Register with orchestrator so our traffic can be identified.
+    _register_with_orchestrator(my_ip)
+
+    target_cycle = itertools.cycle(TARGETS)
+    last_request: dict[str, float] = {t: 0.0 for t in TARGETS}
+
+    while True:
+        now    = time.monotonic()
+        target = next(target_cycle)
+
+        if now - last_request[target] >= REQUEST_INTERVAL:
+            for path in USER_PATHS:
+                url    = f"http://{target}:{WATCHED_PORT}{path}"
+                status = _http_get(url)
+                if status is not None:
+                    log.info("GET %s → %d", url, status)
+                else:
+                    log.debug("GET %s → no response", url)
+            last_request[target] = now
+
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
