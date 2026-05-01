@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# run.sh – Build, deploy, and monitor the Container Security Theater stack.
+#
+# Usage:
+#   bash scripts/run.sh             # Normal deploy + open dashboard
+#   bash scripts/run.sh --reset     # Tear down existing cluster, then redeploy
+#   bash scripts/run.sh --teardown  # Delete cluster and kill Zellij session, then exit
+#
+# The dashboard opens a Zellij session named "cst" with two tabs:
+#   Tab 1 "Logs" – 2×2 live log grid:
+#   ┌─────────────────────┬──────────────────────┐
+#   │   orchestrator      │      attacker        │
+#   ├─────────────────────┼──────────────────────┤
+#   │   defender-naive    │  defender-hardened   │
+#   └─────────────────────┴──────────────────────┘
+#   Tab 2 "Port Forward" – keeps REST API alive at http://localhost:8080
+#
+# Keybindings (Zellij defaults):
+#   Ctrl+Q           – quit Zellij
+#   Ctrl+P  ←/→      – navigate panes
+#   Ctrl+T  n/p      – next / previous tab
+#   Mouse drag       – select text;  right-click → paste
+
+set -euo pipefail
+
+CLUSTER_NAME="cst"
+SESSION="cst"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# ── colours ───────────────────────────────────────────────────────────────────
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
+CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
+info()  { echo -e "${GREEN}  →${NC}  $*"; }
+step()  { echo -e "${CYAN}${BOLD}  ▶${NC}  $*"; }
+warn()  { echo -e "${YELLOW}  !${NC}  $*"; }
+err()   { echo -e "${RED}  ✗${NC}  $*" >&2; exit 1; }
+ok()    { echo -e "${GREEN}  ✓${NC}  $*"; }
+
+# ── argument parsing ──────────────────────────────────────────────────────────
+TEARDOWN=false
+RESET=false
+for arg in "$@"; do
+    case "$arg" in
+        --teardown) TEARDOWN=true ;;
+        --reset)    RESET=true ;;
+        --help|-h)
+            sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0 ;;
+        *) err "Unknown argument: $arg  (try --help)" ;;
+    esac
+done
+
+# ── teardown path ─────────────────────────────────────────────────────────────
+if $TEARDOWN; then
+    echo ""
+    echo -e "${BOLD}Container Security Theater – Teardown${NC}"
+    echo "──────────────────────────────────────"
+    echo ""
+    step "Deleting kind cluster '${CLUSTER_NAME}' ..."
+    if kind get clusters 2>/dev/null | grep -q "^${CLUSTER_NAME}$"; then
+        kind delete cluster --name "$CLUSTER_NAME"
+        ok "Cluster deleted."
+    else
+        warn "Cluster '${CLUSTER_NAME}' not found, skipping."
+    fi
+    step "Killing Zellij sessions ..."
+    zellij kill-all-sessions >/dev/null 2>&1 \
+        && ok "Sessions killed." \
+        || warn "No active sessions found, skipping."
+    echo ""
+    ok "Teardown complete."
+    echo ""
+    exit 0
+fi
+
+# ── prerequisite check ────────────────────────────────────────────────────────
+for cmd in docker kind kubectl zellij; do
+    command -v "$cmd" &>/dev/null \
+        || err "'${cmd}' not found. Run scripts/install-prereqs.sh first."
+done
+
+docker info &>/dev/null 2>&1 \
+    || err "Docker daemon is not reachable. Start Docker Desktop or the Docker service."
+
+# ── banner ────────────────────────────────────────────────────────────────────
+echo ""
+echo -e "${BOLD}Container Security Theater – Deploy & Monitor${NC}"
+echo "───────────────────────────────────────────────"
+echo ""
+
+cd "$REPO_ROOT"
+
+# ── reset: delete existing cluster ───────────────────────────────────────────
+if $RESET; then
+    warn "--reset: deleting existing cluster '${CLUSTER_NAME}' ..."
+    kind delete cluster --name "$CLUSTER_NAME" 2>/dev/null || true
+    echo ""
+fi
+
+# ── 1. Create cluster ─────────────────────────────────────────────────────────
+step "1/5  Cluster"
+if kind get clusters 2>/dev/null | grep -q "^${CLUSTER_NAME}$"; then
+    warn "Cluster '${CLUSTER_NAME}' already exists.  Use --reset to recreate it."
+else
+    info "Creating kind cluster '${CLUSTER_NAME}' ..."
+    kind create cluster --config k8s/kind-config.yaml --name "$CLUSTER_NAME"
+    ok "Cluster ready."
+fi
+echo ""
+
+# ── 2. Build images ───────────────────────────────────────────────────────────
+step "2/5  Building Docker images"
+info "Building defender:latest ..."
+docker build -t defender:latest -f defender/Dockerfile .
+info "Building attacker:latest ..."
+docker build -t attacker:latest     attacker/
+info "Building orchestrator:latest ..."
+docker build -t orchestrator:latest -f orchestrator/Dockerfile .
+ok "All images built."
+echo ""
+
+# ── 3. Load images into kind ──────────────────────────────────────────────────
+step "3/5  Loading images into kind"
+kind load docker-image defender:latest     --name "$CLUSTER_NAME"
+kind load docker-image attacker:latest     --name "$CLUSTER_NAME"
+kind load docker-image orchestrator:latest --name "$CLUSTER_NAME"
+ok "Images loaded."
+echo ""
+
+# ── 4. Apply manifests ────────────────────────────────────────────────────────
+step "4/5  Deploying to Kubernetes"
+kubectl apply -f k8s/orchestrator-deployment.yaml
+kubectl apply -f k8s/defender-naive-deployment.yaml
+kubectl apply -f k8s/defender-hardened-deployment.yaml
+kubectl apply -f k8s/attacker-deployment.yaml
+ok "Manifests applied."
+echo ""
+
+# ── 5. Wait for rollouts ──────────────────────────────────────────────────────
+step "5/5  Waiting for rollouts (timeout 2 min each)"
+kubectl rollout status deployment/orchestrator      --timeout=120s
+kubectl rollout status deployment/defender-naive    --timeout=120s
+kubectl rollout status deployment/defender-hardened --timeout=120s
+kubectl rollout status deployment/attacker          --timeout=120s
+ok "All deployments ready."
+echo ""
+
+# ── Summary ───────────────────────────────────────────────────────────────────
+echo -e "${BOLD}REST API endpoints (available once the port-forward starts):${NC}"
+echo "  http://localhost:8080/alerts"
+echo "  http://localhost:8080/incidents"
+echo "  http://localhost:8080/report"
+echo "  http://localhost:8080/healthz"
+echo ""
+echo -e "${BOLD}Launching Zellij dashboard …${NC}"
+echo "  Ctrl+\\           → quit  (Ctrl+Q is remapped away from VSCode)"
+echo "  Ctrl+P + ←/→     → move between panes"
+echo "  Ctrl+T + n/p     → next / previous tab  (Tab 2 = REST port-forward)"
+echo "  Mouse drag       → select text;  right-click → paste"
+echo ""
+
+# ── Launch Zellij dashboard ───────────────────────────────────────────────────
+# Kill any leftover zellij sessions from a previous run.
+zellij kill-all-sessions >/dev/null 2>&1 || true
+
+zellij --config "$SCRIPT_DIR/zellij-config.kdl" --layout "$SCRIPT_DIR/dashboard.kdl"

@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package telemetry;
+
+// TelemetryService streams alert events from a defender to the orchestrator.
+service TelemetryService {
+  // SendAlert streams alerts from a defender to the orchestrator.
+  rpc SendAlert (stream AlertEvent) returns (AlertAck);
+}
+
+// Severity levels for an alert.
+enum Severity {
+  INFO    = 0;
+  LOW     = 1;
+  MEDIUM  = 2;
+  HIGH    = 3;
+  CRITICAL = 4;
+}
+
+// The type of behavior that triggered the alert.
+enum BehaviorType {
+  UNKNOWN           = 0;
+  PORT_SCAN         = 1;
+  CONNECTION_SWEEP  = 2;
+  SERVICE_PROBE     = 3;
+  PROCESS_ANOMALY   = 4;
+  FILESYSTEM_EVENT  = 5;
+}
+
+// AlertEvent is emitted by a defender whenever a suspicious behavior is detected.
+message AlertEvent {
+  string   defender_id    = 1;  // e.g. "defender-naive" or "defender-hardened"
+  string   defender_mode  = 2;  // "naive" or "hardened"
+  string   node_name      = 3;  // Kubernetes node name
+  string   source_ip      = 4;  // IP that triggered the alert
+  int32    source_port     = 5;  // Source port (0 if unknown)
+  int32    dest_port       = 6;  // Destination port that was probed
+  BehaviorType behavior   = 7;
+  Severity severity       = 8;
+  string   message        = 9;  // Human-readable description
+  int64    timestamp_ms   = 10; // Unix epoch milliseconds
+  bool     blocked        = 11; // True if the hardened defender actively blocked the source
+}
+
+// AlertAck is returned by the orchestrator after receiving the full stream.
+message AlertAck {
+  bool   ok      = 1;
+  string message = 2;
+}

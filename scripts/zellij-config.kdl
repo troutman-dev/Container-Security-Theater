@@ -1,0 +1,11 @@
+// Zellij config for Container Security Theater.
+// Rebinds Quit to Ctrl+\ because VSCode captures Ctrl+Q.
+
+keybinds clear-defaults=false {
+    normal {
+        bind "Ctrl \\" { Quit; }
+    }
+    locked {
+        bind "Ctrl \\" { Quit; }
+    }
+}
