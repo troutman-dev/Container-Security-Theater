@@ -1,0 +1,1 @@
+{"rustc":5391851738765093524,"features":"","declared_features":"","target":0,"profile":0,"path":0,"deps":[[8880706355769554286,"build_script_build",false,1530378986415774299]],"local":[{"RerunIfChanged":{"output":"debug/build/defender-91f0949261354ad0/output","paths":["../proto/telemetry.proto","../proto"]}}],"rustflags":[],"config":0,"compile_kind":0}
