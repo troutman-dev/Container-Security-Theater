@@ -58,20 +58,20 @@ USER_PATHS = ["/", "/healthz", "/status", "/api"]
 # ---------------------------------------------------------------------------
 
 def _my_ip() -> str:
-    """Best-effort detection of this pod IP.
+    """Return this pod's IP via the Kubernetes Downward API (POD_IP env var).
 
-    Priority:
-      1) POD_IP environment variable (downward API)
-      2) outbound socket heuristic
+    POD_IP is injected by the Deployment manifest using fieldRef: status.podIP
+    and is always set in-cluster.  If somehow absent, log a warning so the
+    operator knows false-positive registration will not work.
     """
     pod_ip = os.environ.get("POD_IP", "").strip()
-    if pod_ip:
-        return pod_ip
-    try:
-        with socket.create_connection(("8.8.8.8", 80), timeout=2) as s:
-            return s.getsockname()[0]
-    except OSError:
+    if not pod_ip:
+        logging.warning(
+            "POD_IP env var is not set — false-positive registration will be skipped. "
+            "Ensure the Deployment manifest includes the Downward API fieldRef for status.podIP."
+        )
         return "unknown"
+    return pod_ip
 
 
 def _http_get(url: str) -> int | None:
