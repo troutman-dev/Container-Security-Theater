@@ -18,4 +18,4 @@ orchestrator/telemetry_pb2_grpc.py
 .vscode/
 
 # General working documents taht I use
-./trash/*
+trash/
