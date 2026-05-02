@@ -250,13 +250,13 @@ In Kubernetes, each profile is mounted as a ConfigMap volume (see `k8s/attacker-
 
 ## Zellij Dashboard
 
-The `scripts/dashboard.kdl` layout provides three tabs:
+The `scripts/dashboard.kdl` file defines the current multi-tab Zellij layout used by this
+project. Tab names and pane groupings should be taken from that file (and the labels shown
+in your running Zellij session), since the dashboard layout may evolve over time.
 
-| Tab | Description |
-|---|---|
-| **Events** | Curated orchestrator event stream – key incidents only |
-| **Raw Logs** | Full 2×3 grid of all component logs (orchestrator, defenders, attackers, users) |
-| **Port Forward** | Keeps REST API available at `http://localhost:8080` |
+In general, the dashboard separates orchestrator events, component logs, and supporting
+utility panes so you can monitor the simulation and keep local access to the REST API at
+`http://localhost:8080`.
 
 Color-coded log prefixes used by components:
 - 🔴 **RED** – attacker activity
