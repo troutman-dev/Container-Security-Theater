@@ -26,6 +26,7 @@ import time
 import logging
 import urllib.request
 import urllib.error
+import urllib.parse
 import itertools
 
 logging.basicConfig(
@@ -57,7 +58,15 @@ USER_PATHS = ["/", "/healthz", "/status", "/api"]
 # ---------------------------------------------------------------------------
 
 def _my_ip() -> str:
-    """Best-effort detection of this pod's outbound IP."""
+    """Best-effort detection of this pod IP.
+
+    Priority:
+      1) POD_IP environment variable (downward API)
+      2) outbound socket heuristic
+    """
+    pod_ip = os.environ.get("POD_IP", "").strip()
+    if pod_ip:
+        return pod_ip
     try:
         with socket.create_connection(("8.8.8.8", 80), timeout=2) as s:
             return s.getsockname()[0]
@@ -66,7 +75,13 @@ def _my_ip() -> str:
 
 
 def _http_get(url: str) -> int | None:
-    """Perform an HTTP GET; return the status code or None on failure."""
+    """Perform an HTTP GET.
+
+    Returns:
+      - HTTP status code when a valid HTTP response is received
+      - 0 when the target is TCP-reachable but does not speak HTTP
+      - None when the target is unreachable at the TCP layer
+    """
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "cst-users/1.0"})
         with urllib.request.urlopen(req, timeout=CONNECT_TIMEOUT) as resp:
@@ -74,7 +89,19 @@ def _http_get(url: str) -> int | None:
     except urllib.error.HTTPError as exc:
         return exc.code
     except (urllib.error.URLError, OSError):
-        return None
+        # Defenders listen on raw TCP and may close immediately instead of
+        # returning an HTTP response. Distinguish "reachable but non-HTTP"
+        # from true network failure.
+        parsed = urllib.parse.urlparse(url)
+        host = parsed.hostname
+        port = parsed.port or 80
+        if not host:
+            return None
+        try:
+            with socket.create_connection((host, port), timeout=CONNECT_TIMEOUT):
+                return 0
+        except OSError:
+            return None
 
 
 def _register_with_orchestrator(ip: str, max_retries: int = 15) -> None:
@@ -84,6 +111,10 @@ def _register_with_orchestrator(ip: str, max_retries: int = 15) -> None:
     Retries with exponential back-off so a slow orchestrator startup does not
     permanently prevent registration.
     """
+    if ip == "unknown":
+        log.warning("skipping user IP registration: pod IP unknown")
+        return
+
     url  = f"{ORCHESTRATOR_URL}/register-user-ip"
     body = json.dumps({"ip": ip}).encode()
     for attempt in range(1, max_retries + 1):
@@ -132,6 +163,8 @@ def main() -> None:
                 status = _http_get(url)
                 if status is None:
                     log.warning("GET %s -> no response", url)
+                elif status == 0:
+                    log.info("GET %s -> tcp reachable (non-http service)", url)
                 elif status >= 500:
                     log.warning("GET %s -> %d", url, status)
                 else:

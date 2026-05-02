@@ -20,6 +20,10 @@ spec:
           image: users:latest
           imagePullPolicy: Never
           env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
             - name: TARGETS
               value: "defender-naive,defender-hardened"
             - name: WATCHED_PORT

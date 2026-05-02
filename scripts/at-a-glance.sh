@@ -27,20 +27,46 @@ deployment_health() {
 }
 
 render_metrics() {
-    local alerts_json attacker_map users_log
+    local alerts_json attacker_map users_log alerts_file attacker_file users_file
     # Use localhost:8080 – the port-forward in the "Port Forward" tab bridges
     # the host to the in-cluster orchestrator service.
     alerts_json="$(curl -fsS http://localhost:8080/alerts 2>/dev/null || echo '[]')"
     attacker_map="$(kubectl get pods -o custom-columns=NAME:.metadata.name,IP:.status.podIP --no-headers 2>/dev/null | awk '/^attacker/ {print $1","$2}')"
     users_log="$(kubectl logs deployment/users --tail=1000 2>/dev/null || true)"
-    ALERTS_JSON="$alerts_json" ATTACKER_MAP="$attacker_map" USERS_LOG="$users_log" \
+
+    alerts_file="$(mktemp /tmp/cst-alerts-XXXXXX.json)"
+    attacker_file="$(mktemp /tmp/cst-attackers-XXXXXX.txt)"
+    users_file="$(mktemp /tmp/cst-users-XXXXXX.log)"
+    printf '%s' "$alerts_json" > "$alerts_file"
+    printf '%s' "$attacker_map" > "$attacker_file"
+    printf '%s' "$users_log" > "$users_file"
+
+    ALERTS_FILE="$alerts_file" ATTACKER_FILE="$attacker_file" USERS_FILE="$users_file" \
     python3 - <<'PY'
 import json, os, re
 from collections import defaultdict
 
-alerts       = json.loads(os.environ.get("ALERTS_JSON", "[]"))
-attacker_raw = os.environ.get("ATTACKER_MAP", "")
-users_log    = os.environ.get("USERS_LOG", "")
+alerts_path = os.environ.get("ALERTS_FILE", "")
+attacker_path = os.environ.get("ATTACKER_FILE", "")
+users_path = os.environ.get("USERS_FILE", "")
+
+try:
+    with open(alerts_path, "r", encoding="utf-8") as f:
+        alerts = json.load(f)
+except Exception:
+    alerts = []
+
+try:
+    with open(attacker_path, "r", encoding="utf-8") as f:
+        attacker_raw = f.read()
+except Exception:
+    attacker_raw = ""
+
+try:
+    with open(users_path, "r", encoding="utf-8") as f:
+        users_log = f.read()
+except Exception:
+    users_log = ""
 
 ip_to_name = {}
 for line in attacker_raw.splitlines():
@@ -79,6 +105,8 @@ print(f"USERS_MISS_NAIVE  {naive_missed}")
 print(f"USERS_MISS_HARD   {hardened_missed}")
 print(f"REG_FAILURES      {reg_failures}")
 PY
+
+    rm -f "$alerts_file" "$attacker_file" "$users_file"
 }
 
 # ── main loop ─────────────────────────────────────────────────────────────────
