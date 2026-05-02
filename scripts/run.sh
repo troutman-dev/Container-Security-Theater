@@ -15,13 +15,13 @@
 #   Tab 6 "Port Forward"  – keeps REST API alive at http://localhost:8080
 #
 # Keybindings (custom):
-#   Ctrl+\                     – quit Zellij (restored)
-#   Alt+Q                      – quit Zellij (fallback)
-#   Alt+H / Alt+L              – previous / next tab
-#   Alt+Arrow keys             – navigate panes
-#   Alt+S                      – enter scroll mode
-#   q or Esc (in scroll mode)  – return to normal mode
-#   Mouse drag                 – select text; right-click → paste
+#   Ctrl+\                      – quit Zellij
+#   Alt+Q                       – quit Zellij (fallback)
+#   Alt+H / Alt+L               – move focus left / right (wraps across tabs)
+#   Alt+J / Alt+K               – move focus down / up
+#   Ctrl+S                      – enter scroll mode
+#   Ctrl+S or Esc (scroll mode) – return to normal mode
+#   Mouse drag                  – select text; right-click → paste
 
 set -euo pipefail
 
@@ -165,12 +165,13 @@ echo "  http://localhost:8080/report"
 echo "  http://localhost:8080/healthz"
 echo ""
 echo -e "${BOLD}Launching Zellij dashboard …${NC}"
-echo "  Ctrl+\\          → quit"
-echo "  Alt+Q            → quit (fallback)"
-echo "  Alt+H / Alt+L    → previous / next tab"
-echo "  Alt+Arrow keys   → move between panes"
-echo "  Alt+S            → enter scroll mode (q or Esc to exit)"
-echo "  Mouse drag       → select text;  right-click → paste"
+echo "  Ctrl+\\              → quit"
+echo "  Alt+Q               → quit (fallback)"
+echo "  Alt+H / Alt+L       → move focus left / right (wraps across tabs)"
+echo "  Alt+J / Alt+K       → move focus down / up"
+echo "  Ctrl+S              → enter scroll mode"
+echo "  Ctrl+S or Esc       → exit scroll mode"
+echo "  Mouse drag          → select text;  right-click → paste"
 echo ""
 
 # ── Launch Zellij dashboard ───────────────────────────────────────────────────

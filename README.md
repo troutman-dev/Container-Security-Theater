@@ -250,13 +250,28 @@ In Kubernetes, each profile is mounted as a ConfigMap volume (see `k8s/attacker-
 
 ## Zellij Dashboard
 
-The `scripts/dashboard.kdl` file defines the current multi-tab Zellij layout used by this
-project. Tab names and pane groupings should be taken from that file (and the labels shown
-in your running Zellij session), since the dashboard layout may evolve over time.
+The `scripts/dashboard.kdl` layout provides six tabs:
 
-In general, the dashboard separates orchestrator events, component logs, and supporting
-utility panes so you can monitor the simulation and keep local access to the REST API at
-`http://localhost:8080`.
+| Tab | Description |
+|---|---|
+| **Overview** | Stable metrics (at-a-glance) side-by-side with the orchestrator event stream |
+| **Raw Logs** | All 8 deployments in a 2×4 grid (orchestrator, defenders, all attackers, users) |
+| **Defenders** | `defender-naive` \| `defender-hardened` side-by-side |
+| **Users** | Green-team traffic stream |
+| **Attackers** | noisy / stealth / http-fuzz / default attacker streams |
+| **Port Forward** | Keeps REST API alive at `http://localhost:8080` |
+
+### Keybindings
+
+| Binding | Action |
+|---|---|
+| `Ctrl+\` | Quit Zellij |
+| `Alt+Q` | Quit Zellij (fallback) |
+| `Alt+H` / `Alt+L` | Move focus left / right (wraps across tabs) |
+| `Alt+J` / `Alt+K` | Move focus down / up |
+| `Ctrl+S` | Enter scroll mode |
+| `Ctrl+S` or `Esc` | Exit scroll mode (return to normal) |
+| Mouse drag | Select text; right-click → paste |
 
 Color-coded log prefixes used by components:
 - 🔴 **RED** – attacker activity
