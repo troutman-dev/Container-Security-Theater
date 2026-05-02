@@ -258,6 +258,12 @@ def register_user_ip():
     return jsonify({"ok": True, "ip": ip})
 
 
+@app.post("/register_user_ip")
+def register_user_ip_legacy_alias():
+    """Compatibility alias for older clients using underscore path."""
+    return register_user_ip()
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------

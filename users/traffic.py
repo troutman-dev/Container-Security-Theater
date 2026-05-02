@@ -77,22 +77,32 @@ def _http_get(url: str) -> int | None:
         return None
 
 
-def _register_with_orchestrator(ip: str) -> None:
+def _register_with_orchestrator(ip: str, max_retries: int = 15) -> None:
     """
     POST our IP to the orchestrator so alerts from this IP are marked as
     false positives rather than true attacker alerts.
+    Retries with exponential back-off so a slow orchestrator startup does not
+    permanently prevent registration.
     """
     url  = f"{ORCHESTRATOR_URL}/register-user-ip"
     body = json.dumps({"ip": ip}).encode()
-    req  = urllib.request.Request(
-        url, data=body, method="POST",
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            log.info("registered with orchestrator as user IP=%s (HTTP %d)", ip, resp.status)
-    except Exception as exc:
-        log.warning("could not register with orchestrator: %s", exc)
+    for attempt in range(1, max_retries + 1):
+        req = urllib.request.Request(
+            url, data=body, method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                log.info("registered with orchestrator as user IP=%s (HTTP %d)", ip, resp.status)
+                return
+        except Exception as exc:
+            delay = min(5 * attempt, 60)
+            log.warning(
+                "could not register with orchestrator (attempt %d/%d): %s – retrying in %ds",
+                attempt, max_retries, exc, delay,
+            )
+            time.sleep(delay)
+    log.error("gave up registering with orchestrator after %d attempts", max_retries)
 
 
 # ---------------------------------------------------------------------------
@@ -120,10 +130,12 @@ def main() -> None:
             for path in USER_PATHS:
                 url    = f"http://{target}:{WATCHED_PORT}{path}"
                 status = _http_get(url)
-                if status is not None:
-                    log.info("GET %s → %d", url, status)
+                if status is None:
+                    log.warning("GET %s -> no response", url)
+                elif status >= 500:
+                    log.warning("GET %s -> %d", url, status)
                 else:
-                    log.debug("GET %s → no response", url)
+                    log.info("GET %s -> %d", url, status)
             last_request[target] = now
 
         time.sleep(1)
