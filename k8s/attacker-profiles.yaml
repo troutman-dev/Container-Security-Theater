@@ -1,0 +1,214 @@
+# k8s/attacker-profiles.yaml
+#
+# Three attacker profile Deployments, each backed by a ConfigMap that mounts
+# the appropriate YAML profile into the container.
+#
+# Deploy with:
+#   kubectl apply -f k8s/attacker-profiles.yaml
+#
+# The original single-profile attacker-deployment.yaml can remain in use for
+# the default (env-var driven) profile; these Deployments are additive.
+
+# ─── ConfigMap: noisy ────────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: attacker-profile-noisy
+data:
+  config.yaml: |
+    profile: noisy
+    targets:
+      - defender-naive
+      - defender-hardened
+    watched_port: 9000
+    sweep_count: 20
+    connect_timeout: 0.5
+    behaviors:
+      port_scan:
+        enabled: true
+        interval: 8
+      connection_sweep:
+        enabled: true
+        interval: 5
+      service_probe:
+        enabled: true
+        interval: 10
+      http_fuzz:
+        enabled: false
+---
+# ─── ConfigMap: stealth ──────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: attacker-profile-stealth
+data:
+  config.yaml: |
+    profile: stealth
+    targets:
+      - defender-naive
+      - defender-hardened
+    watched_port: 9000
+    sweep_count: 2
+    connect_timeout: 1.0
+    behaviors:
+      port_scan:
+        enabled: true
+        interval: 90
+      connection_sweep:
+        enabled: true
+        interval: 60
+      service_probe:
+        enabled: false
+        interval: 120
+      http_fuzz:
+        enabled: false
+---
+# ─── ConfigMap: http-fuzz ────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: attacker-profile-http-fuzz
+data:
+  config.yaml: |
+    profile: http-fuzz
+    targets:
+      - defender-naive
+      - defender-hardened
+    watched_port: 9000
+    sweep_count: 5
+    connect_timeout: 0.5
+    behaviors:
+      port_scan:
+        enabled: false
+        interval: 30
+      connection_sweep:
+        enabled: true
+        interval: 15
+      service_probe:
+        enabled: false
+        interval: 30
+      http_fuzz:
+        enabled: true
+        interval: 5
+        port: 9000
+        paths:
+          - /
+          - /admin
+          - /api
+          - /api/v1
+          - /.env
+          - /config
+          - /backup
+          - /login
+          - /health
+---
+# ─── Deployment: attacker-noisy ──────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attacker-noisy
+  labels:
+    app: attacker-noisy
+    attacker-profile: noisy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: attacker-noisy
+  template:
+    metadata:
+      labels:
+        app: attacker-noisy
+        attacker-profile: noisy
+    spec:
+      nodeSelector:
+        role: attacker
+      containers:
+        - name: attacker
+          image: attacker:latest
+          imagePullPolicy: Never
+          env:
+            - name: ATTACKER_CONFIG
+              value: /etc/attacker/config.yaml
+          volumeMounts:
+            - name: profile
+              mountPath: /etc/attacker
+              readOnly: true
+      volumes:
+        - name: profile
+          configMap:
+            name: attacker-profile-noisy
+---
+# ─── Deployment: attacker-stealth ────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attacker-stealth
+  labels:
+    app: attacker-stealth
+    attacker-profile: stealth
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: attacker-stealth
+  template:
+    metadata:
+      labels:
+        app: attacker-stealth
+        attacker-profile: stealth
+    spec:
+      nodeSelector:
+        role: attacker
+      containers:
+        - name: attacker
+          image: attacker:latest
+          imagePullPolicy: Never
+          env:
+            - name: ATTACKER_CONFIG
+              value: /etc/attacker/config.yaml
+          volumeMounts:
+            - name: profile
+              mountPath: /etc/attacker
+              readOnly: true
+      volumes:
+        - name: profile
+          configMap:
+            name: attacker-profile-stealth
+---
+# ─── Deployment: attacker-http-fuzz ──────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attacker-http-fuzz
+  labels:
+    app: attacker-http-fuzz
+    attacker-profile: http-fuzz
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: attacker-http-fuzz
+  template:
+    metadata:
+      labels:
+        app: attacker-http-fuzz
+        attacker-profile: http-fuzz
+    spec:
+      nodeSelector:
+        role: attacker
+      containers:
+        - name: attacker
+          image: attacker:latest
+          imagePullPolicy: Never
+          env:
+            - name: ATTACKER_CONFIG
+              value: /etc/attacker/config.yaml
+          volumeMounts:
+            - name: profile
+              mountPath: /etc/attacker
+              readOnly: true
+      volumes:
+        - name: profile
+          configMap:
+            name: attacker-profile-http-fuzz

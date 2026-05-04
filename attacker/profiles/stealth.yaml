@@ -1,0 +1,28 @@
+# attacker/profiles/stealth.yaml
+# Low-and-slow "stealth" attacker – reduced frequency, fewer behaviors.
+# Tests whether defenders can catch sparse, spread-out probing.
+
+profile: stealth
+
+targets:
+  - defender-naive
+  - defender-hardened
+
+watched_port: 9000
+sweep_count: 2          # minimal connections per sweep
+connect_timeout: 1.0    # longer timeout to appear more like a real client
+
+behaviors:
+  port_scan:
+    enabled: true
+    interval: 90       # very infrequent scan rounds
+
+  connection_sweep:
+    enabled: true
+    interval: 60       # one slow sweep per minute
+
+  service_probe:
+    enabled: false     # skip service discovery to lower footprint
+
+  http_fuzz:
+    enabled: false

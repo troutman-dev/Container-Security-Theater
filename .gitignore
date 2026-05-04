@@ -16,3 +16,6 @@ orchestrator/telemetry_pb2_grpc.py
 *.swo
 .idea/
 .vscode/
+
+# General working documents taht I use
+trash/

@@ -10,7 +10,8 @@ Responsibilities:
   4. Expose a REST API:
        GET /alerts    - raw alert stream from both defenders
        GET /incidents - correlated cross-node incidents
-       GET /report    - side-by-side efficacy comparison
+       GET /report    - side-by-side efficacy comparison (+ false positive stats)
+       POST /register-user-ip - register a "users" pod IP for FP tracking
 
 Run:
     python3 main.py [--grpc-port 50051] [--http-port 8080]
@@ -27,7 +28,7 @@ from collections import defaultdict
 from concurrent import futures
 
 import grpc
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request as flask_request
 
 # ---------------------------------------------------------------------------
 # Protobuf / gRPC generated stubs (generated at image build time via
@@ -51,6 +52,7 @@ log = logging.getLogger("orchestrator")
 _lock      = threading.Lock()
 _alerts    : list[dict] = []
 _incidents : list[dict] = []
+_user_ips  : set[str]   = set()   # IPs registered by "users" pods (green team)
 
 # ---------------------------------------------------------------------------
 # gRPC server implementation
@@ -189,39 +191,47 @@ def get_report():
       - alerts by behavior type
       - number of blocked connections (hardened only)
       - unique source IPs seen
+      - false_positive_count (alerts attributed to registered user IPs)
     """
     with _lock:
-        alerts = list(_alerts)
+        alerts   = list(_alerts)
+        user_ips = set(_user_ips)
 
     def stats(mode: str) -> dict:
         subset = [a for a in alerts if a["defender_mode"] == mode]
         by_sev  = defaultdict(int)
         by_beh  = defaultdict(int)
         blocked = 0
+        false_positives = 0
         ips: set[str] = set()
         for a in subset:
             by_sev[a["severity"]] += 1
             by_beh[a["behavior"]] += 1
             if a["blocked"]:
                 blocked += 1
+            if a["source_ip"] in user_ips:
+                false_positives += 1
             ips.add(a["source_ip"])
         return {
-            "total_alerts":      len(subset),
-            "blocked":           blocked,
-            "unique_source_ips": len(ips),
-            "by_severity":       dict(by_sev),
-            "by_behavior":       dict(by_beh),
+            "total_alerts":        len(subset),
+            "blocked":             blocked,
+            "unique_source_ips":   len(ips),
+            "false_positive_count": false_positives,
+            "by_severity":         dict(by_sev),
+            "by_behavior":         dict(by_beh),
         }
 
     report = {
         "naive":    stats("naive"),
         "hardened": stats("hardened"),
         "cross_node_incidents": len(_incidents),
+        "user_ips_registered":  len(user_ips),
         "summary": (
             "The hardened defender actively blocked connections after the "
             "threshold was reached; the naive defender observed and reported "
             "the same attack traffic without intervention. "
-            "Compare 'blocked' counts to measure efficacy."
+            "Compare 'blocked' counts to measure efficacy. "
+            "'false_positive_count' shows alerts raised against registered user IPs."
         ),
     }
     return jsonify(report)
@@ -230,6 +240,28 @@ def get_report():
 @app.get("/healthz")
 def healthz():
     return jsonify({"ok": True})
+
+
+@app.post("/register-user-ip")
+def register_user_ip():
+    """
+    Register a 'users' pod IP so that alerts originating from it can be
+    counted as false positives in /report.
+    """
+    data = flask_request.get_json(silent=True) or {}
+    ip   = data.get("ip", "").strip()
+    if not ip:
+        return jsonify({"ok": False, "error": "missing 'ip' field"}), 400
+    with _lock:
+        _user_ips.add(ip)
+    log.info("registered user IP: %s (total user IPs: %d)", ip, len(_user_ips))
+    return jsonify({"ok": True, "ip": ip})
+
+
+@app.post("/register_user_ip")
+def register_user_ip_legacy_alias():
+    """Compatibility alias for older clients using underscore path."""
+    return register_user_ip()
 
 
 # ---------------------------------------------------------------------------
