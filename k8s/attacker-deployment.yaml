@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attacker
+  labels:
+    app: attacker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: attacker
+  template:
+    metadata:
+      labels:
+        app: attacker
+    spec:
+      # Pin to the red-node.
+      nodeSelector:
+        role: attacker
+      containers:
+        - name: attacker
+          image: attacker:latest
+          imagePullPolicy: Never
+          env:
+            - name: TARGETS
+              value: "defender-naive,defender-hardened"
+            - name: WATCHED_PORT
+              value: "9000"
+            - name: SWEEP_COUNT
+              value: "10"
+            - name: CONNECT_TIMEOUT
+              value: "0.5"
+            - name: INTERVAL_SCAN
+              value: "15"
+            - name: INTERVAL_SWEEP
+              value: "10"
+            - name: INTERVAL_PROBE
+              value: "20"

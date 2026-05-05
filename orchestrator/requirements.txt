@@ -1,0 +1,4 @@
+grpcio==1.67.1
+grpcio-tools==1.67.1
+protobuf==5.29.6
+flask==3.0.3

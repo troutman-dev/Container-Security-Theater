@@ -1,0 +1,21 @@
+# Rust build artifacts
+defender/target/
+
+# Python bytecode
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+
+# Generated protobuf stubs (generated at build time in Docker)
+orchestrator/telemetry_pb2.py
+orchestrator/telemetry_pb2_grpc.py
+
+# Editor / OS artifacts
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# General working documents taht I use
+trash/

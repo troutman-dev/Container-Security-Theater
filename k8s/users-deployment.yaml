@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: users
+  labels:
+    app: users
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: users
+  template:
+    metadata:
+      labels:
+        app: users
+    spec:
+      # Users can run on any worker node (no nodeSelector restriction).
+      containers:
+        - name: users
+          image: users:latest
+          imagePullPolicy: Never
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: TARGETS
+              value: "defender-naive,defender-hardened"
+            - name: WATCHED_PORT
+              value: "9000"
+            - name: REQUEST_INTERVAL
+              value: "8"
+            - name: CONNECT_TIMEOUT
+              value: "2.0"
+            - name: ORCHESTRATOR_URL
+              value: "http://orchestrator:8080"

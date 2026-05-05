@@ -1,0 +1,128 @@
+// Container Security Theater – Zellij dashboard layout
+// NOTE: __SCRIPT_DIR__ is replaced at launch time by run.sh with the absolute
+//       path to the scripts/ directory.
+//
+// Tab 1 "Overview"   – stable metrics board  |  orchestrator event stream
+// Tab 2 "Raw Logs"   – all 8 deployments (4+4 split)
+// Tab 3 "Defenders"  – defender-naive  |  defender-hardened
+// Tab 4 "Users"      – users traffic log
+// Tab 5 "Attackers"  – noisy  |  stealth  |  http-fuzz
+// Tab 6 "Port Forward" – keeps REST API alive at http://localhost:8080
+//
+// Color scheme (timestamp only, rest plain):
+//   yellow = orchestrator   blue = defenders
+//   red    = attackers      green = users
+
+layout {
+    default_tab_template {
+        pane size=1 borderless=true {
+            plugin location="tab-bar"
+        }
+        children
+        pane size=1 borderless=true {
+            plugin location="status-bar"
+        }
+    }
+
+    tab name="Overview" focus=true {
+        pane split_direction="Vertical" {
+            pane name="at-a-glance" {
+                command "bash"
+                args "__SCRIPT_DIR__/at-a-glance.sh"
+            }
+            pane name="orchestrator-events" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "orchestrator" "deploy/orchestrator"
+            }
+        }
+    }
+
+    tab name="Raw Logs" {
+        pane split_direction="Vertical" {
+            pane split_direction="Horizontal" {
+                pane name="orchestrator" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "orchestrator" "deploy/orchestrator"
+                }
+                pane name="defender-naive" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "defender-naive" "deploy/defender-naive"
+                }
+                pane name="attacker-noisy" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "attacker-noisy" "deploy/attacker-noisy"
+                }
+                pane name="attacker" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "attacker" "deploy/attacker"
+                }
+            }
+            pane split_direction="Horizontal" {
+                pane name="users" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "users" "deploy/users"
+                }
+                pane name="defender-hardened" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "defender-hardened" "deploy/defender-hardened"
+                }
+                pane name="attacker-stealth" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "attacker-stealth" "deploy/attacker-stealth"
+                }
+                pane name="attacker-http-fuzz" {
+                    command "bash"
+                    args "__SCRIPT_DIR__/color-log.sh" "attacker-http-fuzz" "deploy/attacker-http-fuzz"
+                }
+            }
+        }
+    }
+
+    tab name="Defenders" {
+        pane split_direction="Vertical" {
+            pane name="defender-naive" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "defender-naive" "deploy/defender-naive"
+            }
+            pane name="defender-hardened" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "defender-hardened" "deploy/defender-hardened"
+            }
+        }
+    }
+
+    tab name="Users" {
+        pane name="users" {
+            command "bash"
+            args "__SCRIPT_DIR__/color-log.sh" "users" "deploy/users"
+        }
+    }
+
+    tab name="Attackers" {
+        pane split_direction="Horizontal" {
+            pane name="attacker" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "attacker" "deploy/attacker"
+            }
+            pane name="attacker-noisy" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "attacker-noisy" "deploy/attacker-noisy"
+            }
+            pane name="attacker-stealth" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "attacker-stealth" "deploy/attacker-stealth"
+            }
+            pane name="attacker-http-fuzz" {
+                command "bash"
+                args "__SCRIPT_DIR__/color-log.sh" "attacker-http-fuzz" "deploy/attacker-http-fuzz"
+            }
+        }
+    }
+
+    tab name="Port Forward" {
+        pane name="port-forward" {
+            command "kubectl"
+            args "port-forward" "svc/orchestrator" "8080:8080"
+        }
+    }
+}
