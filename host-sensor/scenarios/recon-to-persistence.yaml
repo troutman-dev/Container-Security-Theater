@@ -1,0 +1,45 @@
+# host-sensor/scenarios/recon-to-persistence.yaml
+#
+# A minimal multi-stage intrusion chain:
+#   1. Shell spawned to read /etc/passwd (credential recon)
+#   2. /etc/shadow read attempt (privilege escalation prep)
+#   3. Suspicious binary written to a cron directory (persistence)
+#   4. That binary executed (execution stage)
+#
+# Replay this scenario end-to-end every ~30 s (controlled by --loop-delay-ms).
+
+scenario: recon-to-persistence
+node: worker-1
+
+events:
+  # Stage 1 – Recon: read /etc/passwd via shell
+  - family: process
+    event_type: PROCESS_ANOMALY
+    process_name: sh
+    pid: 4821
+    ppid: 1
+    command_line: "sh -c 'cat /etc/passwd'"
+    delay_ms: 500
+
+  # Stage 2 – Credential access: read /etc/shadow
+  - family: file
+    event_type: FILESYSTEM_EVENT
+    path: /etc/shadow
+    operation: READ
+    delay_ms: 1200
+
+  # Stage 3 – Persistence: drop a script into cron.d
+  - family: file
+    event_type: FILESYSTEM_EVENT
+    path: /etc/cron.d/backdoor
+    operation: WRITE
+    delay_ms: 2000
+
+  # Stage 4 – Execution: run the dropped script
+  - family: process
+    event_type: PROCESS_ANOMALY
+    process_name: backdoor
+    pid: 4899
+    ppid: 4821
+    command_line: "/bin/sh /etc/cron.d/backdoor"
+    delay_ms: 800

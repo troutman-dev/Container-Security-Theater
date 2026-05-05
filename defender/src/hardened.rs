@@ -17,7 +17,7 @@ use tracing::{info, warn};
 use crate::Args;
 use crate::common::{classify_probe, now_ms};
 use crate::telemetry::{
-    telemetry_service_client::TelemetryServiceClient, AlertEvent, BehaviorType, Severity,
+    telemetry_service_client::TelemetryServiceClient, AlertEvent, BehaviorType, EventFamily, Severity,
 };
 
 type ProbeCounter = Arc<Mutex<HashMap<String, u32>>>;
@@ -103,6 +103,9 @@ fn handle_probe_hardened(
                 message:       format!("blocked (deny-list) probe from {} on port {}", src_ip, dest_port),
                 timestamp_ms:  now_ms(),
                 blocked:       true,
+                event_family:  EventFamily::Network as i32,
+                process_context: None,
+                file_context:    None,
             });
         }
     }
@@ -160,5 +163,8 @@ fn handle_probe_hardened(
         message,
         timestamp_ms:  now_ms(),
         blocked:       should_block,
+        event_family:  EventFamily::Network as i32,
+        process_context: None,
+        file_context:    None,
     })
 }

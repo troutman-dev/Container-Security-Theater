@@ -4,7 +4,7 @@ package telemetry;
 
 // TelemetryService streams alert events from a defender to the orchestrator.
 service TelemetryService {
-  // SendAlert streams alerts from a defender to the orchestrator.
+  // SendAlert streams alerts from a defender or host-sensor to the orchestrator.
   rpc SendAlert (stream AlertEvent) returns (AlertAck);
 }
 
@@ -27,19 +27,48 @@ enum BehaviorType {
   FILESYSTEM_EVENT  = 5;
 }
 
-// AlertEvent is emitted by a defender whenever a suspicious behavior is detected.
+// Broad event family – used for routing and dashboard bucketing.
+enum EventFamily {
+  FAMILY_UNKNOWN = 0;
+  NETWORK        = 1;
+  PROCESS        = 2;
+  FILE           = 3;
+  AGENT          = 4;  // reserved – AI-actor simulation (Phase 3)
+}
+
+// ProcessContext carries host-process metadata for PROCESS_ANOMALY events.
+message ProcessContext {
+  string process_name = 1;
+  int32  pid          = 2;
+  int32  ppid         = 3;
+  string command_line = 4;
+}
+
+// FileContext carries file-access metadata for FILESYSTEM_EVENT events.
+message FileContext {
+  string path      = 1;
+  string operation = 2;  // READ / WRITE / DELETE / EXEC
+}
+
+// AlertEvent is emitted by a defender or host-sensor whenever a suspicious
+// behavior is detected.
 message AlertEvent {
-  string   defender_id    = 1;  // e.g. "defender-naive" or "defender-hardened"
-  string   defender_mode  = 2;  // "naive" or "hardened"
+  string   defender_id    = 1;  // e.g. "defender-naive", "defender-hardened", "host-sensor"
+  string   defender_mode  = 2;  // "naive", "hardened", or "host"
   string   node_name      = 3;  // Kubernetes node name
-  string   source_ip      = 4;  // IP that triggered the alert
+  string   source_ip      = 4;  // IP that triggered the alert (empty for host events)
   int32    source_port     = 5;  // Source port (0 if unknown)
-  int32    dest_port       = 6;  // Destination port that was probed
+  int32    dest_port       = 6;  // Destination port that was probed (0 for host events)
   BehaviorType behavior   = 7;
   Severity severity       = 8;
   string   message        = 9;  // Human-readable description
   int64    timestamp_ms   = 10; // Unix epoch milliseconds
   bool     blocked        = 11; // True if the hardened defender actively blocked the source
+
+  // v2 fields – event family and optional family-scoped context.
+  EventFamily    event_family    = 12;
+  ProcessContext process_context = 13;
+  FileContext    file_context    = 14;
 }
 
 // AlertAck is returned by the orchestrator after receiving the full stream.

@@ -10,6 +10,7 @@
 ```
 control-plane   → orchestrator      (Python - gRPC receiver + REST API)
 worker-node-1   → defender-naive    (Rust  - observe & report only)
+                → host-sensor       (Rust  - host telemetry: process & file events)
 worker-node-2   → defender-hardened (Rust  - observe + active response)
 red-node        → attacker(s)       (Python - port scan / sweep / probe / http-fuzz)
 worker-node-*   → users             (Python - normal baseline traffic / green team)
@@ -19,6 +20,11 @@ Multiple attacker profiles run simultaneously so you can observe defenders again
 noisy scanner, a stealthy low-and-slow scanner, and an HTTP fuzzer — all at once.
 The **users** workload generates realistic baseline traffic, enabling **false-positive**
 and **user-impact** measurement in `/report`.
+
+The **host-sensor** replays a configurable scenario YAML, streaming `PROCESS_ANOMALY`
+and `FILESYSTEM_EVENT` telemetry to the orchestrator.  Events are bucketed by
+`EventFamily` (network / process / file) so the dashboard and REST API can surface
+multi-stage intrusion chains alongside network-level alerts.
 
 ### Components
 
@@ -30,6 +36,7 @@ and **user-impact** measurement in `/report`.
 | `attacker-http-fuzz` | Python | HTTP path fuzzing profile (via ConfigMap) |
 | `defender-naive` | Rust | Watches, scores, and reports – no active response |
 | `defender-hardened` | Rust | Same detection + blocks repeat offenders |
+| `host-sensor` | Rust | Streams process & file host-telemetry from a scenario YAML |
 | `orchestrator` | Python | Receives gRPC alerts, correlates cross-node incidents, exposes REST API |
 | `users` | Python | Generates realistic baseline HTTP traffic (green team) |
 
@@ -55,15 +62,19 @@ kind create cluster --config k8s/kind-config.yaml --name cst
 
 ```bash
 # Defender (Rust)
-docker build -t defender:latest defender/
+docker build -t defender:latest -f defender/Dockerfile .
 kind load docker-image defender:latest --name cst
+
+# Host Sensor (Rust)
+docker build -t host-sensor:latest -f host-sensor/Dockerfile .
+kind load docker-image host-sensor:latest --name cst
 
 # Attacker (Python)
 docker build -t attacker:latest attacker/
 kind load docker-image attacker:latest --name cst
 
-# Orchestrator (Python)
-docker build -t orchestrator:latest orchestrator/
+# Orchestrator (Python) – must be built from repo root
+docker build -t orchestrator:latest -f orchestrator/Dockerfile .
 kind load docker-image orchestrator:latest --name cst
 
 # Users / green team (Python)
@@ -80,6 +91,7 @@ kubectl apply -f k8s/defender-hardened-deployment.yaml
 kubectl apply -f k8s/attacker-deployment.yaml       # default env-var-driven attacker
 kubectl apply -f k8s/attacker-profiles.yaml         # noisy + stealth + http-fuzz profiles
 kubectl apply -f k8s/users-deployment.yaml          # green-team baseline traffic
+kubectl apply -f k8s/host-sensor-deployment.yaml    # host process/file telemetry
 ```
 
 ### 4 – Watch the action
@@ -91,6 +103,9 @@ kubectl logs -f deploy/orchestrator
 # Tail a defender
 kubectl logs -f deploy/defender-naive
 kubectl logs -f deploy/defender-hardened
+
+# Tail the host sensor
+kubectl logs -f deploy/host-sensor
 
 # Tail an attacker profile
 kubectl logs -f deploy/attacker-noisy
@@ -118,9 +133,9 @@ curl http://localhost:8080/report    | python3 -m json.tool
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `GET /alerts` | GET | Raw alert stream from both defenders |
+| `GET /alerts` | GET | Raw alert stream from defenders and host-sensor |
 | `GET /incidents` | GET | Correlated cross-node incidents (same source IP on multiple nodes within the correlation window) |
-| `GET /report` | GET | Side-by-side efficacy comparison – what each defender caught, blocked, or missed (includes false positive counts) |
+| `GET /report` | GET | Side-by-side efficacy comparison – what each defender caught, blocked, or missed; host-sensor event counts by family |
 | `GET /healthz` | GET | Liveness check |
 | `POST /register-user-ip` | POST | Register a "users" pod IP for false-positive tracking |
 
@@ -134,7 +149,8 @@ curl http://localhost:8080/report    | python3 -m json.tool
     "unique_source_ips": 3,
     "false_positive_count": 2,
     "by_severity": {"MEDIUM": 20, "HIGH": 15, "CRITICAL": 7},
-    "by_behavior": {"PORT_SCAN": 22, "CONNECTION_SWEEP": 20}
+    "by_behavior": {"PORT_SCAN": 22, "CONNECTION_SWEEP": 20},
+    "by_family": {"network": 42}
   },
   "hardened": {
     "total_alerts": 38,
@@ -142,11 +158,16 @@ curl http://localhost:8080/report    | python3 -m json.tool
     "unique_source_ips": 3,
     "false_positive_count": 1,
     "by_severity": {"MEDIUM": 10, "HIGH": 3, "CRITICAL": 25},
-    "by_behavior": {"PORT_SCAN": 13, "CONNECTION_SWEEP": 25}
+    "by_behavior": {"PORT_SCAN": 13, "CONNECTION_SWEEP": 25},
+    "by_family": {"network": 38}
+  },
+  "host_sensor": {
+    "total_events": 16,
+    "by_family": {"process": 8, "file": 8}
   },
   "cross_node_incidents": 3,
   "user_ips_registered": 1,
-  "summary": "The hardened defender actively blocked connections..."
+  "summary": "..."
 }
 ```
 
@@ -217,6 +238,40 @@ Three example profiles are included in `attacker/profiles/`:
 
 In Kubernetes, each profile is mounted as a ConfigMap volume (see `k8s/attacker-profiles.yaml`).
 
+### Host Sensor – CLI flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--scenario-path` | `/etc/host-sensor/scenarios/recon-to-persistence.yaml` | Path to the scenario YAML |
+| `--orchestrator-addr` | `http://orchestrator:50051` | gRPC endpoint |
+| `--node-name` | `unknown-node` | Kubernetes node name for event metadata |
+| `--loop-delay-ms` | `30000` | Milliseconds to pause between scenario replays |
+
+### Host Sensor – scenario YAML
+
+```yaml
+# host-sensor/scenarios/recon-to-persistence.yaml – excerpt
+scenario: recon-to-persistence
+node: worker-1
+events:
+  - family: process
+    event_type: PROCESS_ANOMALY
+    process_name: sh
+    pid: 4821
+    ppid: 1
+    command_line: "sh -c 'cat /etc/passwd'"
+    delay_ms: 500
+
+  - family: file
+    event_type: FILESYSTEM_EVENT
+    path: /etc/shadow
+    operation: READ
+    delay_ms: 1200
+```
+
+A custom scenario can be injected via the `host-sensor-scenario` ConfigMap in
+`k8s/host-sensor-deployment.yaml` without rebuilding the image.
+
 ### Defender (CLI flags)
 
 | Flag | Default | Description |
@@ -255,7 +310,7 @@ The `scripts/dashboard.kdl` layout provides six tabs:
 | Tab | Description |
 |---|---|
 | **Overview** | Stable metrics (at-a-glance) side-by-side with the orchestrator event stream |
-| **Raw Logs** | All 8 deployments in a 2×4 grid (orchestrator, defenders, all attackers, users) |
+| **Raw Logs** | All deployments in a 2×4 grid (orchestrator, defenders, all attackers, users) |
 | **Defenders** | `defender-naive` \| `defender-hardened` side-by-side |
 | **Users** | Green-team traffic stream |
 | **Attackers** | noisy / stealth / http-fuzz / default attacker streams |
@@ -286,12 +341,21 @@ Color-coded log prefixes used by components:
 ```
 container-security-theater/
 ├── proto/
-│   └── telemetry.proto              # Shared gRPC / protobuf schema
+│   └── telemetry.proto              # Shared gRPC / protobuf schema (v2: EventFamily, ProcessContext, FileContext)
 ├── defender/
 │   ├── src/
 │   │   ├── main.rs                  # CLI entry point, mode dispatch
 │   │   ├── naive.rs                 # Observe-and-report detector
 │   │   └── hardened.rs              # Active-response detector
+│   ├── Cargo.toml
+│   ├── build.rs                     # tonic protobuf codegen
+│   └── Dockerfile
+├── host-sensor/
+│   ├── src/
+│   │   ├── main.rs                  # CLI entry point, scenario replay loop
+│   │   └── scenario.rs              # YAML scenario deserialization
+│   ├── scenarios/
+│   │   └── recon-to-persistence.yaml # Default multi-stage intrusion scenario
 │   ├── Cargo.toml
 │   ├── build.rs                     # tonic protobuf codegen
 │   └── Dockerfile
@@ -314,6 +378,7 @@ container-security-theater/
 │   ├── orchestrator-deployment.yaml
 │   ├── defender-naive-deployment.yaml
 │   ├── defender-hardened-deployment.yaml
+│   ├── host-sensor-deployment.yaml  # Host-sensor deployment + scenario ConfigMap
 │   ├── attacker-deployment.yaml     # Default env-var attacker
 │   ├── attacker-profiles.yaml       # ConfigMaps + Deployments for 3 profiles
 │   └── users-deployment.yaml        # Green-team users workload
@@ -332,4 +397,4 @@ container-security-theater/
 - **Readability over cleverness** – this is a learning and demonstration project.
 - **Explainable architecture** – each component's role fits in one sentence.
 - **The comparison is the finding** – the same attacker hits both defenders identically; the difference in outcomes is the measurement.
-- **Config without code duplication** – attacker profiles use YAML overlays so multiple behaviors can run without forking code.
+- **Config without code duplication** – attacker profiles and host-sensor scenarios use YAML overlays so multiple behaviors can run without forking code.

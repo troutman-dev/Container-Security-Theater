@@ -1,0 +1,100 @@
+# k8s/host-sensor-deployment.yaml
+#
+# Deploys the host-sensor on a worker node.  The sensor replays the
+# recon-to-persistence scenario in a loop, streaming ProcessContext and
+# FileContext events to the orchestrator via the existing TelemetryService gRPC
+# endpoint.
+#
+# A ConfigMap mounts the scenario YAML; override `config.yaml` there to
+# inject a custom scenario without rebuilding the image.
+#
+# Deploy with:
+#   kubectl apply -f k8s/host-sensor-deployment.yaml
+
+# ─── ConfigMap: recon-to-persistence scenario ────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: host-sensor-scenario
+data:
+  config.yaml: |
+    scenario: recon-to-persistence
+    node: worker-1
+    events:
+      - family: process
+        event_type: PROCESS_ANOMALY
+        process_name: sh
+        pid: 4821
+        ppid: 1
+        command_line: "sh -c 'cat /etc/passwd'"
+        delay_ms: 500
+
+      - family: file
+        event_type: FILESYSTEM_EVENT
+        path: /etc/shadow
+        operation: READ
+        delay_ms: 1200
+
+      - family: file
+        event_type: FILESYSTEM_EVENT
+        path: /etc/cron.d/backdoor
+        operation: WRITE
+        delay_ms: 2000
+
+      - family: process
+        event_type: PROCESS_ANOMALY
+        process_name: backdoor
+        pid: 4899
+        ppid: 4821
+        command_line: "/bin/sh /etc/cron.d/backdoor"
+        delay_ms: 800
+---
+# ─── Deployment: host-sensor ─────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: host-sensor
+  labels:
+    app: host-sensor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: host-sensor
+  template:
+    metadata:
+      labels:
+        app: host-sensor
+    spec:
+      # Run on the naive worker node to simulate host telemetry alongside
+      # network-level defender events.
+      nodeSelector:
+        defense: naive
+      containers:
+        - name: host-sensor
+          image: host-sensor:latest
+          imagePullPolicy: Never
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: RUST_LOG
+              value: "info"
+          args:
+            - "--orchestrator-addr"
+            - "http://orchestrator:50051"
+            - "--node-name"
+            - "$(NODE_NAME)"
+            - "--scenario-path"
+            - "/etc/host-sensor/scenario/config.yaml"
+            - "--loop-delay-ms"
+            - "30000"
+          volumeMounts:
+            - name: scenario
+              mountPath: /etc/host-sensor/scenario
+              readOnly: true
+      volumes:
+        - name: scenario
+          configMap:
+            name: host-sensor-scenario
