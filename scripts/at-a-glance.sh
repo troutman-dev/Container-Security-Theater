@@ -77,12 +77,15 @@ for line in attacker_raw.splitlines():
 crit   = {"naive": 0, "hardened": 0}
 unblk  = {"naive": 0, "hardened": 0}
 success_by_attacker = defaultdict(int)
+by_family = defaultdict(int)
 
 for a in alerts:
     mode    = a.get("defender_mode", "")
     sev     = a.get("severity", "")
     blocked = bool(a.get("blocked", False))
     src     = a.get("source_ip", "")
+    family  = a.get("event_family", "unknown")
+    by_family[family] += 1
     if mode in crit and sev == "CRITICAL":
         crit[mode] += 1
         if not blocked:
@@ -104,6 +107,8 @@ for k in sorted(success_by_attacker):
 print(f"USERS_MISS_NAIVE  {naive_missed}")
 print(f"USERS_MISS_HARD   {hardened_missed}")
 print(f"REG_FAILURES      {reg_failures}")
+for fam in ("network", "process", "file"):
+    print(f"FAMILY            {fam}  {by_family.get(fam, 0)}")
 PY
 
     rm -f "$alerts_file" "$attacker_file" "$users_file"
@@ -128,6 +133,9 @@ while true; do
     MISS_N="$(echo    "$METRICS" | awk '/^USERS_MISS_NAIVE/{print $2}')"
     MISS_H="$(echo    "$METRICS" | awk '/^USERS_MISS_HARD/{print $2}')"
     REG_F="$(echo     "$METRICS" | awk '/^REG_FAILURES/{print $2}')"
+    FAM_NET="$(echo   "$METRICS" | awk '/^FAMILY\s+network/{print $3}')"
+    FAM_PROC="$(echo  "$METRICS" | awk '/^FAMILY\s+process/{print $3}')"
+    FAM_FILE="$(echo  "$METRICS" | awk '/^FAMILY\s+file/{print $3}')"
 
     if [[ "${HEALTHY:-0}" == "${TOTAL:-0}" && -n "${TOTAL:-}" && "${TOTAL:-0}" != "0" ]]; then
         STATUS_LINE="$(printf "${GREEN}All deployments healthy: ${HEALTHY}/${TOTAL}${NC}")"
@@ -149,6 +157,12 @@ while true; do
     echo "[Security Metrics]"
     echo "  defender-naive    critical=${N_CRIT:-0}  unblocked=${N_UNBLK:-0}"
     echo "  defender-hardened critical=${H_CRIT:-0}  unblocked=${H_UNBLK:-0}"
+    echo ""
+
+    echo "[Events by Family]"
+    echo "  network  ${FAM_NET:-0}"
+    echo "  process  ${FAM_PROC:-0}"
+    echo "  file     ${FAM_FILE:-0}"
     echo ""
 
     echo "[Successful Attacks by Attacker]"

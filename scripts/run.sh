@@ -121,6 +121,8 @@ info "Building orchestrator:latest ..."
 docker build -t orchestrator:latest -f orchestrator/Dockerfile .
 info "Building users:latest ..."
 docker build -t users:latest        users/
+info "Building host-sensor:latest ..."
+docker build -t host-sensor:latest -f host-sensor/Dockerfile .
 ok "All images built."
 echo ""
 
@@ -130,6 +132,7 @@ kind load docker-image defender:latest     --name "$CLUSTER_NAME"
 kind load docker-image attacker:latest     --name "$CLUSTER_NAME"
 kind load docker-image orchestrator:latest --name "$CLUSTER_NAME"
 kind load docker-image users:latest        --name "$CLUSTER_NAME"
+kind load docker-image host-sensor:latest  --name "$CLUSTER_NAME"
 ok "Images loaded."
 echo ""
 
@@ -141,6 +144,7 @@ kubectl apply -f k8s/defender-hardened-deployment.yaml
 kubectl apply -f k8s/attacker-deployment.yaml
 kubectl apply -f k8s/attacker-profiles.yaml
 kubectl apply -f k8s/users-deployment.yaml
+kubectl apply -f k8s/host-sensor-deployment.yaml
 ok "Manifests applied."
 echo ""
 
@@ -154,6 +158,7 @@ kubectl rollout status deployment/attacker-noisy    --timeout=120s
 kubectl rollout status deployment/attacker-stealth  --timeout=120s
 kubectl rollout status deployment/attacker-http-fuzz --timeout=120s
 kubectl rollout status deployment/users             --timeout=120s
+kubectl rollout status deployment/host-sensor       --timeout=120s
 ok "All deployments ready."
 echo ""
 

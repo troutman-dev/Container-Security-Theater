@@ -1,5 +1,6 @@
 # Rust build artifacts
 defender/target/
+host-sensor/target/
 
 # Python bytecode
 **/__pycache__/

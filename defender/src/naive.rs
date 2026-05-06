@@ -15,7 +15,7 @@ use tracing::{info, warn};
 use crate::Args;
 use crate::common::{classify_probe, now_ms};
 use crate::telemetry::{
-    telemetry_service_client::TelemetryServiceClient, AlertEvent,
+    telemetry_service_client::TelemetryServiceClient, AlertEvent, EventFamily,
 };
 
 /// Per-source-IP probe counter used for threshold scoring.
@@ -121,5 +121,8 @@ pub fn handle_probe(
         message,
         timestamp_ms:  now_ms(),
         blocked,
+        event_family:  EventFamily::Network as i32,
+        process_context: None,
+        file_context:    None,
     })
 }
