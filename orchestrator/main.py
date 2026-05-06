@@ -267,7 +267,7 @@ def get_report():
 
     # Aggregate host-sensor events separately (defender_mode == "host").
     host_events = [a for a in alerts if a.get("defender_mode") == "host"]
-    host_by_family: dict = defaultdict(int)
+    host_by_family: dict[str, int] = defaultdict(int)
     for a in host_events:
         host_by_family[a.get("event_family", "unknown")] += 1
 

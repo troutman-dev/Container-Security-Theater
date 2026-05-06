@@ -165,6 +165,13 @@ fn now_ms() -> i64 {
 }
 
 fn build_alert(entry: &EventEntry, node_name: &str, scenario_node: &str) -> AlertEvent {
+    // Prefer the scenario's node hint; fall back to the CLI --node-name.
+    let effective_node = if scenario_node.is_empty() {
+        node_name.to_string()
+    } else {
+        scenario_node.to_string()
+    };
+
     let (behavior, family, process_context, file_context, message, severity) =
         match &entry.kind {
             EventKind::Process {
@@ -194,7 +201,7 @@ fn build_alert(entry: &EventEntry, node_name: &str, scenario_node: &str) -> Aler
             EventKind::File { path, operation } => {
                 let msg = format!(
                     "filesystem event: {} {} on {}",
-                    operation, path, node_name
+                    operation, path, effective_node
                 );
                 (
                     BehaviorType::FilesystemEvent as i32,
@@ -209,13 +216,6 @@ fn build_alert(entry: &EventEntry, node_name: &str, scenario_node: &str) -> Aler
                 )
             }
         };
-
-    // Prefer the scenario's node hint; fall back to the CLI --node-name.
-    let effective_node = if scenario_node.is_empty() {
-        node_name.to_string()
-    } else {
-        scenario_node.to_string()
-    };
 
     AlertEvent {
         defender_id: "host-sensor".into(),
